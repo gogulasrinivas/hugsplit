@@ -66,8 +66,8 @@ async function fetchAll(table){let all=[],from=0,step=500;while(true){const {dat
 function renderBalances(ps,as){
  const partner=members.find(m=>m.user_id!==currentUser)?.user_id;
  const dirs=[
-  {id:'youOwe',giver:currentUser,receiver:partner},
-  {id:'partnerOwes',giver:partner,receiver:currentUser}
+  {id:'youOwe',giver:partner,receiver:currentUser},
+  {id:'partnerOwes',giver:currentUser,receiver:partner}
  ];
  dirs.forEach(dir=>{
   const host=$(dir.id);host.innerHTML='';
