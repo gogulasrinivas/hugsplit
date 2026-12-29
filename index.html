@@ -43,15 +43,17 @@ button{border:0;border-radius:13px;padding:12px 17px;background:var(--plum);colo
 <div class="stat"><div class="emoji">🧸</div><strong id="cuddleCount">0</strong><span>Cuddles logged</span></div>
 </div></div>
 <div class="panel"><h2>Who owes what?</h2><p class="muted">A moment received creates one playful IOU for the person who received it.</p>
-<div class="balances">
-<div class="balance"><h3 id="oweTitle">You owe your partner</h3><div id="youOwe"></div></div>
-<div class="balance"><h3 id="partnerOweTitle">Your partner owes you</h3><div id="partnerOwes"></div></div>
-</div><p class="hint">These are friendly tallies, not obligations. You can always agree to clear or ignore an IOU together.</p></div>
+<div class="balances"><div class="balance"><h3>You owe your partner</h3><div id="youOwe"></div></div><div class="balance"><h3>Your partner owes you</h3><div id="partnerOwes"></div></div></div>
+<p class="hint">These are friendly tallies, not obligations. You can agree on settlements together.</p></div>
+<div class="panel"><h2>Settle balances</h2><p class="muted">Enter the agreed number of hugs, kisses and cuddles to offset. Settlements do not increase lifetime counts.</p>
+<div class="row"><div><label for="settleHugs">Hugs to settle</label><input id="settleHugs" type="number" min="0" step="1" value="0"></div><div><label for="settleKisses">Kisses to settle</label><input id="settleKisses" type="number" min="0" step="1" value="0"></div><div><label for="settleCuddles">Cuddles to settle</label><input id="settleCuddles" type="number" min="0" step="1" value="0"></div></div>
+<button id="settleButton">Settle selected amounts</button><p class="hint">You can settle only up to the current outstanding balance in each category. Any remainder stays.</p></div>
 <div class="panel"><h2>Add a moment</h2><p class="muted">Choose who gave it and who received it.</p>
 <div class="row"><div><label for="giver">Given by</label><select id="giver"></select></div><div><label for="receiver">Received by</label><select id="receiver"></select></div></div>
 <div class="row"><button data-kind="hug" class="moment">🤗 Log a hug</button><button data-kind="kiss" class="moment">😘 Log a kiss</button><button data-kind="cuddle" class="moment">🧸 Log a cuddle</button></div>
 <label for="note">Optional note</label><input id="note" maxlength="180" placeholder="A little note about the moment…"></div>
-<div class="panel"><h2>Recent moments</h2><div id="history"><p class="muted">No moments yet. Add your first one above!</p></div></div>
+<div class="panel"><h2>Recent moments & settlements</h2><div id="history"><p class="muted">No moments yet. Add your first one above!</p></div></div>
+<div class="panel"><h2>Reset entire ledger</h2><p class="muted">Permanently deletes all logged moments and settlements for both members. Your HugSplit space and login accounts remain.</p><button id="resetLedger" class="secondary">Reset entire ledger</button></div>
 </section>
 <div class="footer">Made for two. Keep your sign-in links and invitation codes private.</div>
 </main>
@@ -64,49 +66,39 @@ const kinds={hug:{emoji:'🤗',label:'Hug',count:'hugCount'},kiss:{emoji:'😘',
 function message(t){$('notice').textContent=t;$('notice').classList.remove('hidden')}
 function show(which){['auth','setup','app'].forEach(x=>$(x).classList.toggle('hidden',x!==which))}
 function fail(e){message(e?.message||String(e))}
-function memberName(id){if(id===currentUser)return 'You';return 'Your partner'}
-function fillPeople(){
- ['giver','receiver'].forEach(id=>{const el=$(id);el.innerHTML='';members.forEach(m=>{const o=document.createElement('option');o.value=m.user_id;o.textContent=memberName(m.user_id);el.append(o)})});
- if(members.length===2){$('giver').value=currentUser;$('receiver').value=members.find(m=>m.user_id!==currentUser).user_id}
-}
+function memberName(id){return id===currentUser?'You':'Your partner'}
+function fillPeople(){['giver','receiver'].forEach(id=>{const el=$(id);el.innerHTML='';members.forEach(m=>{const o=document.createElement('option');o.value=m.user_id;o.textContent=memberName(m.user_id);el.append(o)})});if(members.length===2){$('giver').value=currentUser;$('receiver').value=members.find(m=>m.user_id!==currentUser).user_id}}
 async function loadSpace(){
  const {data:{user}}=await db.auth.getUser();if(!user){show('auth');return}currentUser=user.id;
  const {data:member,error}=await db.from('couple_members').select('couple_id').eq('user_id',user.id).maybeSingle();
- if(error){fail(error);show('setup');return}if(!member){show('setup');return}
- currentCouple=member.couple_id;
- const {data:couple,error:e}=await db.from('couples').select('name').eq('id',currentCouple).single();if(e){fail(e);return}
- $('spaceTitle').textContent=couple.name;
- const {data:people,error:me}=await db.from('couple_members').select('user_id').eq('couple_id',currentCouple);
- if(me){fail(me);return}members=people||[];fillPeople();show('app');await loadEvents();
+ if(error){fail(error);show('setup');return}if(!member){show('setup');return}currentCouple=member.couple_id;
+ const {data:couple,error:e}=await db.from('couples').select('name').eq('id',currentCouple).single();if(e){fail(e);return}$('spaceTitle').textContent=couple.name;
+ const {data:people,error:me}=await db.from('couple_members').select('user_id').eq('couple_id',currentCouple);if(me){fail(me);return}members=people||[];fillPeople();show('app');await loadEvents();
 }
 function renderBalance(data){
- const tally={hug:0,kiss:0,cuddle:0};
- const partner=members.find(m=>m.user_id!==currentUser)?.user_id;
- (data||[]).forEach(e=>{
-  if(!e.giver_id||!e.receiver_id)return;
-  if(e.giver_id===currentUser&&e.receiver_id===partner)tally[e.event_type]--;
-  else if(e.giver_id===partner&&e.receiver_id===currentUser)tally[e.event_type]++;
- });
- const make=(target,counts)=>{const host=$(target);host.innerHTML='';Object.keys(kinds).forEach(k=>{const line=document.createElement('div');line.className='line';const l=document.createElement('span');l.textContent=kinds[k].emoji+' '+kinds[k].label+'s';const n=document.createElement('strong');n.textContent=Math.abs(counts[k])+' '+(Math.abs(counts[k])===1?'owed':'owed');line.append(l,n);host.append(line)})};
+ const tally={hug:0,kiss:0,cuddle:0},partner=members.find(m=>m.user_id!==currentUser)?.user_id;
+ (data||[]).forEach(e=>{if(!e.giver_id||!e.receiver_id)return;if(e.giver_id===currentUser&&e.receiver_id===partner)tally[e.event_type]--;else if(e.giver_id===partner&&e.receiver_id===currentUser)tally[e.event_type]++});
  const youOwe={hug:0,kiss:0,cuddle:0},partnerOwes={hug:0,kiss:0,cuddle:0};
  Object.keys(tally).forEach(k=>{if(tally[k]>0)youOwe[k]=tally[k];if(tally[k]<0)partnerOwes[k]=-tally[k]});
- make('youOwe',youOwe);make('partnerOwes',partnerOwes);
- $('oweTitle').textContent='You owe your partner';$('partnerOweTitle').textContent='Your partner owes you';
+ const draw=(id,obj)=>{const host=$(id);host.innerHTML='';Object.keys(kinds).forEach(k=>{const line=document.createElement('div');line.className='line';const l=document.createElement('span');l.textContent=kinds[k].emoji+' '+kinds[k].label+'s';const n=document.createElement('strong');n.textContent=obj[k]+' owed';line.append(l,n);host.append(line)})};
+ draw('youOwe',youOwe);draw('partnerOwes',partnerOwes);
 }
 async function loadEvents(){
  if(!currentCouple)return;
- const {data,error}=await db.from('affection_events').select('id,event_type,note,created_at,giver_id,receiver_id').eq('couple_id',currentCouple).order('created_at',{ascending:false}).limit(100);
+ const {data,error}=await db.from('affection_events').select('id,event_type,note,created_at,giver_id,receiver_id,is_settlement').eq('couple_id',currentCouple).order('created_at',{ascending:false}).limit(100);
  if(error){fail(error);return}
- const counts={hug:0,kiss:0,cuddle:0};(data||[]).forEach(e=>{if(counts[e.event_type]!==undefined)counts[e.event_type]++});
+ const counts={hug:0,kiss:0,cuddle:0};(data||[]).forEach(e=>{if(!e.is_settlement&&counts[e.event_type]!==undefined)counts[e.event_type]++});
  Object.keys(kinds).forEach(k=>$(kinds[k].count).textContent=counts[k]);renderBalance(data);$('history').innerHTML='';
  if(!data?.length){$('history').innerHTML='<p class="muted">No moments yet. Add your first one above!</p>';return}
- data.forEach(e=>{const k=kinds[e.event_type];if(!k)return;const item=document.createElement('div');item.className='event';const emoji=document.createElement('div');emoji.className='e';emoji.textContent=k.emoji;const detail=document.createElement('div');detail.className='detail';const name=document.createElement('strong');name.textContent=e.giver_id&&e.receiver_id?memberName(e.giver_id)+' gave '+memberName(e.receiver_id)+' a '+k.label.toLowerCase():k.label+' (older entry; people not recorded)';const note=document.createElement('small');note.textContent=e.note||'A lovely moment';const date=document.createElement('small');date.textContent=new Date(e.created_at).toLocaleString();detail.append(name,note,date);item.append(emoji,detail);$('history').append(item)});
+ data.forEach(e=>{const k=kinds[e.event_type];if(!k)return;const item=document.createElement('div');item.className='event';const emoji=document.createElement('div');emoji.className='e';emoji.textContent=e.is_settlement?'⚖️':k.emoji;const detail=document.createElement('div');detail.className='detail';const name=document.createElement('strong');name.textContent=e.is_settlement?'Balance settlement · '+k.label:e.giver_id&&e.receiver_id?memberName(e.giver_id)+' gave '+memberName(e.receiver_id)+' a '+k.label.toLowerCase():k.label+' (older entry; people not recorded)';const note=document.createElement('small');note.textContent=e.is_settlement?'Agreed balance adjustment':(e.note||'A lovely moment');const date=document.createElement('small');date.textContent=new Date(e.created_at).toLocaleString();detail.append(name,note,date);item.append(emoji,detail);$('history').append(item)});
 }
 $('sendLink').onclick=async()=>{const email=$('email').value.trim();if(!email){message('Please enter your email address.');return}$('sendLink').disabled=true;const {error}=await db.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname}});$('sendLink').disabled=false;if(error)fail(error);else message('Sign-in link sent. Check your email and open the link on this device.')};
 $('createCouple').onclick=async()=>{const {data,error}=await db.rpc('create_couple',{couple_name:$('coupleName').value.trim()||'Our HugSplit'});if(error){fail(error);return}currentCouple=data;await loadSpace()};
 $('joinCouple').onclick=async()=>{const code=$('inviteCode').value.trim();if(!code){message('Paste the invitation code first.');return}const {error}=await db.rpc('join_couple',{invite_code:code});if(error){fail(error);return}message('You joined the shared space!');await loadSpace()};
 $('makeInvite').onclick=async()=>{const {data,error}=await db.rpc('create_couple_invite',{target_couple:currentCouple});if(error){fail(error);return}const code=String(data);$('inviteBox').classList.remove('hidden');$('inviteBox').innerHTML='';const label=document.createElement('div');label.textContent='Share this one-time invitation code with your partner:';const value=document.createElement('p');value.className='code';value.textContent=code;const copy=document.createElement('button');copy.textContent='Copy code';copy.onclick=async()=>{try{await navigator.clipboard.writeText(code);copy.textContent='Copied!'}catch{message('Select and copy the code manually.')}};$('inviteBox').append(label,value,copy)};
 document.querySelectorAll('.moment').forEach(btn=>btn.onclick=async()=>{const kind=btn.dataset.kind,giver=$('giver').value,receiver=$('receiver').value;if(!giver||!receiver||giver===receiver){message('Choose two different people: one giver and one receiver.');return}btn.disabled=true;const {error}=await db.from('affection_events').insert({couple_id:currentCouple,created_by:currentUser,giver_id:giver,receiver_id:receiver,event_type:kind,note:$('note').value.trim()||null});btn.disabled=false;if(error){fail(error);return}$('note').value='';await loadEvents();message(kinds[kind].label+' logged!')});
+$('settleButton').onclick=async()=>{const vals=['settleHugs','settleKisses','settleCuddles'].map(id=>Number($(id).value));if(vals.some(v=>!Number.isSafeInteger(v)||v<0)){message('Enter non-negative whole numbers.');return}if(vals.every(v=>v===0)){message('Enter at least one amount to settle.');return}const btn=$('settleButton');btn.disabled=true;const {error}=await db.rpc('settle_couple_balance',{target_couple:currentCouple,settle_hugs:vals[0],settle_kisses:vals[1],settle_cuddles:vals[2]});btn.disabled=false;if(error){fail(error);return}['settleHugs','settleKisses','settleCuddles'].forEach(id=>$(id).value='0');await loadEvents();message('Settlement recorded. Lifetime counts are unchanged.')};
+$('resetLedger').onclick=async()=>{if(!confirm('Reset the entire HugSplit ledger? This deletes all moments and settlements for both members.'))return;if(!confirm('Final confirmation: permanently delete the complete ledger? Your shared space and accounts will remain.'))return;const btn=$('resetLedger');btn.disabled=true;const {error}=await db.rpc('reset_couple_ledger',{target_couple:currentCouple});btn.disabled=false;if(error){fail(error);return}await loadEvents();message('The ledger has been reset. Your shared space and accounts remain.')};
 $('refresh').onclick=loadEvents;$('signOut').onclick=async()=>{await db.auth.signOut();currentCouple=null;show('auth');message('You have signed out.')};
 db.auth.onAuthStateChange((_event,session)=>{if(session)setTimeout(loadSpace,0);else{currentCouple=null;show('auth')}});loadSpace();
 </script></body></html>
