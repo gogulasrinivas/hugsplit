@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#5c3d5f"><title>HugSplit</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--ink:#302333;--muted:#806f80;--rose:#fff0f4;--cream:#fffaf7;--line:#f0dce4;--plum:#5c3d5f}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#fff7f5,#fcecf3);color:var(--ink);font:16px/1.5 system-ui,sans-serif;min-height:100vh}
+main{max-width:760px;margin:auto;padding:28px 18px 60px}.brand{text-align:center;margin:12px 0 26px}.heart{font-size:38px}.brand h1{font-size:34px;margin:0;color:var(--plum)}.brand p{margin:4px;color:var(--muted)}
+.panel{background:#fff;border:1px solid var(--line);border-radius:22px;padding:22px;margin:16px 0;box-shadow:0 10px 35px #70435c0d}
+h2{font-size:20px;margin:0 0 12px}h3{font-size:16px;margin:0 0 8px}p{margin:8px 0}.muted,.hint{color:var(--muted);font-size:14px}
+label{display:block;font-weight:650;font-size:14px;margin:12px 0 5px}input{width:100%;border:1px solid var(--line);border-radius:12px;padding:13px 14px;font:inherit;color:var(--ink);background:#fff}
+button{border:0;border-radius:13px;padding:12px 17px;background:var(--plum);color:white;font:600 15px system-ui;cursor:pointer;margin:8px 6px 0 0}button.secondary{background:var(--rose);color:var(--plum)}button:disabled{opacity:.5}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:130px}.hidden{display:none!important}
+.status{padding:12px 14px;border-radius:12px;background:var(--rose);color:var(--plum);margin:12px 0;font-size:14px;overflow-wrap:anywhere}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.stat{background:var(--cream);border:1px solid var(--line);border-radius:16px;text-align:center;padding:14px 6px}.stat .emoji{font-size:27px}.stat strong{display:block;font-size:25px}.stat span{font-size:13px;color:var(--muted)}
+.event{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}.event:last-child{border:0}.event .e{font-size:25px}.event .detail{flex:1;min-width:0;overflow-wrap:anywhere}.event small{display:block;color:var(--muted)}
+.topline{display:flex;justify-content:space-between;align-items:center;gap:12px}.code{font-family:ui-monospace,monospace;overflow-wrap:anywhere}.footer{text-align:center;color:var(--muted);font-size:12px;margin:24px 0}
+</style></head>
+<body><main>
+<header class="brand"><div class="heart">💗</div><h1>HugSplit</h1><p>A little log of the lovely moments you share.</p></header>
+<div id="notice" class="status hidden" role="status"></div>
+<section id="auth" class="panel">
+<h2>Welcome to HugSplit</h2><p class="muted">Sign in with your email. We'll send you a one-time sign-in link.</p>
+<label for="email">Your email</label><input id="email" type="email" autocomplete="email" placeholder="you@example.com">
+<button id="sendLink">Send sign-in link</button><p class="hint">Use your own email address. Your partner signs in separately on their phone.</p>
+</section>
+<section id="setup" class="panel hidden">
+<h2>Your shared space</h2><p class="muted">Create a space, or join one with an invitation code from your partner.</p>
+<div class="panel" style="margin:12px 0;padding:16px;background:#fffaf7"><h3>Create a new HugSplit</h3><label for="coupleName">Space name</label><input id="coupleName" value="Our HugSplit" maxlength="60"><button id="createCouple">Create our space</button></div>
+<div class="panel" style="margin:12px 0;padding:16px;background:#fffaf7"><h3>Join your partner</h3><label for="inviteCode">Invitation code</label><input id="inviteCode" placeholder="Paste your partner's invitation code"><button id="joinCouple">Join space</button></div>
+</section>
+<section id="app" class="hidden">
+<div class="panel"><div class="topline"><div><h2 id="spaceTitle">Our HugSplit</h2><p class="muted">Your private shared space</p></div><button id="signOut" class="secondary">Sign out</button></div>
+<div class="row"><button id="makeInvite" class="secondary">Create invite for partner</button><button id="refresh" class="secondary">Refresh</button></div><div id="inviteBox" class="status hidden"></div></div>
+<div class="panel"><h2>Your shared moments</h2><div class="stats">
+<div class="stat"><div class="emoji">🤗</div><strong id="hugCount">0</strong><span>Hugs</span></div>
+<div class="stat"><div class="emoji">😘</div><strong id="kissCount">0</strong><span>Kisses</span></div>
+<div class="stat"><div class="emoji">🧸</div><strong id="cuddleCount">0</strong><span>Cuddles</span></div>
+</div></div>
+<div class="panel"><h2>Add a moment</h2><p class="muted">Log a moment you shared. Both of you can see it.</p>
+<div class="row"><button data-kind="hug" class="moment">🤗 Log a hug</button><button data-kind="kiss" class="moment">😘 Log a kiss</button><button data-kind="cuddle" class="moment">🧸 Log a cuddle</button></div>
+<label for="note">Optional note</label><input id="note" maxlength="180" placeholder="A little note about the moment…"></div>
+<div class="panel"><h2>Recent moments</h2><div id="history"><p class="muted">No moments yet. Add your first one above!</p></div></div>
+</section>
+<div class="footer">Made for two. Keep your sign-in links and invitation codes private.</div>
+</main>
+<script>
+const SUPABASE_URL='https://dupldhfreyasdhgjnkub.supabase.co';
+const SUPABASE_KEY='sb_publishable_cYDnl5sixZb9f2N_U_jLtg_NO1jsd4H';
+const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const $=id=>document.getElementById(id);let currentCouple=null;
+const kinds={hug:{emoji:'🤗',label:'Hug',count:'hugCount'},kiss:{emoji:'😘',label:'Kiss',count:'kissCount'},cuddle:{emoji:'🧸',label:'Cuddle',count:'cuddleCount'}};
+function message(t){$('notice').textContent=t;$('notice').classList.remove('hidden')}
+function show(which){['auth','setup','app'].forEach(x=>$(x).classList.toggle('hidden',x!==which))}
+function fail(e){message(e?.message||String(e))}
+async function loadSpace(){
+ const {data:{user}}=await db.auth.getUser();if(!user){show('auth');return}
+ const {data:member,error}=await db.from('couple_members').select('couple_id').eq('user_id',user.id).maybeSingle();
+ if(error){fail(error);show('setup');return}if(!member){show('setup');return}
+ currentCouple=member.couple_id;
+ const {data:couple,error:e}=await db.from('couples').select('name').eq('id',currentCouple).single();
+ if(e){fail(e);return}$('spaceTitle').textContent=couple.name;show('app');await loadEvents();
+}
+async function loadEvents(){
+ if(!currentCouple)return;
+ const {data,error}=await db.from('affection_events').select('id,event_type,note,created_at').eq('couple_id',currentCouple).order('created_at',{ascending:false}).limit(100);
+ if(error){fail(error);return}const counts={hug:0,kiss:0,cuddle:0};(data||[]).forEach(e=>{if(counts[e.event_type]!==undefined)counts[e.event_type]++});
+ Object.keys(kinds).forEach(k=>$(kinds[k].count).textContent=counts[k]);$('history').innerHTML='';
+ if(!data?.length){$('history').innerHTML='<p class="muted">No moments yet. Add your first one above!</p>';return}
+ data.forEach(e=>{const k=kinds[e.event_type];if(!k)return;const item=document.createElement('div');item.className='event';const emoji=document.createElement('div');emoji.className='e';emoji.textContent=k.emoji;const detail=document.createElement('div');detail.className='detail';const name=document.createElement('strong');name.textContent=k.label;const note=document.createElement('small');note.textContent=e.note||'A lovely moment';const date=document.createElement('small');date.textContent=new Date(e.created_at).toLocaleString();detail.append(name,note,date);item.append(emoji,detail);$('history').append(item)});
+}
+$('sendLink').onclick=async()=>{const email=$('email').value.trim();if(!email){message('Please enter your email address.');return}$('sendLink').disabled=true;const {error}=await db.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname}});$('sendLink').disabled=false;if(error)fail(error);else message('Sign-in link sent. Check your email and open the link on this device.')};
+$('createCouple').onclick=async()=>{const {data,error}=await db.rpc('create_couple',{couple_name:$('coupleName').value.trim()||'Our HugSplit'});if(error){fail(error);return}currentCouple=data;message('Your shared space is created. Create an invitation for your partner next.');await loadSpace()};
+$('joinCouple').onclick=async()=>{const code=$('inviteCode').value.trim();if(!code){message('Paste the invitation code first.');return}const {error}=await db.rpc('join_couple',{invite_code:code});if(error){fail(error);return}message('You joined the shared space!');await loadSpace()};
+$('makeInvite').onclick=async()=>{const {data,error}=await db.rpc('create_couple_invite',{target_couple:currentCouple});if(error){fail(error);return}const code=String(data);$('inviteBox').classList.remove('hidden');$('inviteBox').innerHTML='';const label=document.createElement('div');label.textContent='Share this one-time invitation code with your partner:';const value=document.createElement('p');value.className='code';value.textContent=code;const copy=document.createElement('button');copy.textContent='Copy code';copy.onclick=async()=>{try{await navigator.clipboard.writeText(code);copy.textContent='Copied!'}catch{message('Select and copy the code manually.')}};$('inviteBox').append(label,value,copy)};
+document.querySelectorAll('.moment').forEach(btn=>btn.onclick=async()=>{const kind=btn.dataset.kind;btn.disabled=true;const {data:{user}}=await db.auth.getUser();const {error}=await db.from('affection_events').insert({couple_id:currentCouple,created_by:user.id,event_type:kind,note:$('note').value.trim()||null});btn.disabled=false;if(error){fail(error);return}$('note').value='';await loadEvents();message(kinds[kind].label+' logged!')});
+$('refresh').onclick=loadEvents;$('signOut').onclick=async()=>{await db.auth.signOut();currentCouple=null;show('auth');message('You have signed out.')};
+db.auth.onAuthStateChange((_event,session)=>{if(session)setTimeout(loadSpace,0);else{currentCouple=null;show('auth')}});loadSpace();
+</script></body></html>
