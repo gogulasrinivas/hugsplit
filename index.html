@@ -19,6 +19,7 @@ button{border:0;border-radius:13px;padding:12px 17px;background:var(--plum);colo
 .topline{display:flex;justify-content:space-between;align-items:center;gap:12px}.code{font-family:ui-monospace,monospace;overflow-wrap:anywhere}
 .balances{display:grid;grid-template-columns:1fr 1fr;gap:12px}.balance{border:1px solid var(--line);border-radius:16px;padding:15px;background:var(--cream)}.balance h3{margin-bottom:8px}.balance .line{display:flex;justify-content:space-between;gap:8px;padding:5px 0;font-size:14px}.balance strong{white-space:nowrap}
 .footer{text-align:center;color:var(--muted);font-size:12px;margin:24px 0}
+.home-photo{width:100%;max-height:340px;object-fit:cover;border-radius:16px;display:block;background:var(--rose)}.countdown{font-size:28px;font-weight:750;color:var(--plum);text-align:center;padding:12px}.home-actions{display:flex;gap:10px;flex-wrap:wrap}.home-actions>*{flex:1;min-width:180px}
 @media(max-width:480px){.balances{grid-template-columns:1fr}.panel{padding:18px}}
 </style></head>
 <body><main>
@@ -32,6 +33,19 @@ button{border:0;border-radius:13px;padding:12px 17px;background:var(--plum);colo
 <section id="app" class="hidden">
 <div class="panel"><div class="topline"><div><h2 id="spaceTitle">Our HugSplit</h2><p class="muted">Your private shared space</p></div><button id="signOut" class="secondary">Sign out</button></div>
 <div class="row"><button id="makeInvite" class="secondary">Create invite for partner</button><button id="refresh" class="secondary">Refresh</button></div><div id="inviteBox" class="status hidden"></div></div>
+<div class="panel" id="coupleHome">
+<h2>Our little world 💗</h2>
+<img id="couplePhoto" class="home-photo hidden" alt="Our shared couple photo">
+<p id="photoPlaceholder" class="muted">Add a favourite photo together to make this space yours.</p>
+<div class="countdown" id="meetingCountdown">Our next meeting</div>
+<div class="home-actions">
+<div><label for="meetingDate">Next meeting date</label><input id="meetingDate" type="date"></div>
+<div><label for="couplePhotoFile">Shared couple photo</label><input id="couplePhotoFile" type="file" accept="image/*"></div>
+</div>
+<button id="saveMeeting" class="secondary">Save meeting date</button>
+<button id="uploadCouplePhoto">Upload photo</button>
+<p class="hint">Both of you can update the date and shared photo.</p>
+</div>
 <div class="panel"><h2>Promises still owed</h2><p class="muted">Promises minus actual exchanges, calculated separately for hugs, kisses and cuddles.</p>
 <div class="balances"><div class="balance"><h3>You owe your partner</h3><div id="youOwe"></div></div><div class="balance"><h3>Your partner owes you</h3><div id="partnerOwes"></div></div></div></div>
 <div class="panel"><h2>Add a promise</h2><p class="muted">Log what one of you promises to give the other when you meet.</p>
@@ -67,8 +81,37 @@ async function loadSpace(){
  const {data:{user}}=await db.auth.getUser();if(!user){show('auth');return}currentUser=user.id;
  const {data:member,error}=await db.from('couple_members').select('couple_id').eq('user_id',user.id).maybeSingle();
  if(error){fail(error);show('setup');return}if(!member){show('setup');return}currentCouple=member.couple_id;
- const {data:couple,error:e}=await db.from('couples').select('name').eq('id',currentCouple).single();if(e){fail(e);return}$('spaceTitle').textContent=couple.name;
+ const {data:couple,error:e}=await db.from('couples').select('name,next_meeting_date,couple_photo_path').eq('id',currentCouple).single();if(e){fail(e);return}$('spaceTitle').textContent=couple.name;await loadCoupleHome(couple);
  const {data:people,error:me}=await db.from('couple_members').select('user_id').eq('couple_id',currentCouple);if(me){fail(me);return}members=people||[];fillPeople();show('app');await loadAll();
+}
+
+function renderMeetingCountdown(dateValue){
+ const host=$('meetingCountdown');
+ if(!dateValue){host.textContent='Set your next meeting date 💗';return}
+ const target=new Date(dateValue+'T00:00:00');
+ const today=new Date();today.setHours(0,0,0,0);
+ const days=Math.round((target-today)/86400000);
+ if(days>1)host.textContent=days+' days until we meet! 💗';
+ else if(days===1)host.textContent='Tomorrow, we meet! 💗';
+ else if(days===0)host.textContent='Today is meeting day! 💗';
+ else host.textContent='That meeting date has passed — update it when you know the next one.';
+}
+async function loadCoupleHome(couple){
+ $('meetingDate').value=couple.next_meeting_date||'';
+ renderMeetingCountdown(couple.next_meeting_date);
+ const img=$('couplePhoto'),placeholder=$('photoPlaceholder');
+ if(couple.couple_photo_path){
+  const {data,error}=await db.storage.from('couple-photos').createSignedUrl(couple.couple_photo_path,3600);
+  if(error){fail(error);return}
+  img.src=data.signedUrl;img.classList.remove('hidden');placeholder.classList.add('hidden');
+ }else{img.classList.add('hidden');placeholder.classList.remove('hidden')}
+}
+async function saveCoupleHome(meetingDate,photoPath){
+ const {error}=await db.rpc('update_couple_home',{target_couple:currentCouple,meeting_date:meetingDate||null,photo_path:photoPath});
+ if(error)throw error;
+ const {data,error:readError}=await db.from('couples').select('name,next_meeting_date,couple_photo_path').eq('id',currentCouple).single();
+ if(readError)throw readError;
+ await loadCoupleHome(data);
 }
 async function fetchAll(table){
  let all=[],from=0,step=500;
@@ -99,6 +142,34 @@ $('joinCouple').onclick=async()=>{const code=$('inviteCode').value.trim();if(!co
 $('makeInvite').onclick=async()=>{const {data,error}=await db.rpc('create_couple_invite',{target_couple:currentCouple});if(error){fail(error);return}const code=String(data);$('inviteBox').classList.remove('hidden');$('inviteBox').innerHTML='';const label=document.createElement('div');label.textContent='Share this one-time invitation code with your partner:';const value=document.createElement('p');value.className='code';value.textContent=code;const copy=document.createElement('button');copy.textContent='Copy code';copy.onclick=async()=>{try{await navigator.clipboard.writeText(code);copy.textContent='Copied!'}catch{message('Select and copy the code manually.')}};$('inviteBox').append(label,value,copy)};
 document.querySelectorAll('.promise').forEach(btn=>btn.onclick=async()=>{const kind=btn.dataset.kind,giver=$('promiseBy').value,receiver=$('promiseTo').value;if(!giver||!receiver||giver===receiver){message('Choose two different people.');return}btn.disabled=true;const {error}=await db.from('affection_events').insert({couple_id:currentCouple,created_by:currentUser,giver_id:giver,receiver_id:receiver,event_type:kind,note:$('promiseNote').value.trim()||null});btn.disabled=false;if(error){fail(error);return}$('promiseNote').value='';await loadAll();message(kinds[kind].label+' promise added!')});
 $('recordActual').onclick=async()=>{const giver=$('actualGiver').value,receiver=$('actualReceiver').value,kind=$('actualKind').value,amount=Number($('actualAmount').value);if(!giver||!receiver||giver===receiver){message('Choose two different people.');return}if(!Number.isSafeInteger(amount)||amount<1){message('Enter a whole number of at least 1.');return}const btn=$('recordActual');btn.disabled=true;const rows=Array.from({length:amount},()=>({couple_id:currentCouple,created_by:currentUser,giver_id:giver,receiver_id:receiver,event_type:kind,note:$('actualNote').value.trim()||null}));const {error}=await db.from('actual_exchanges').insert(rows);btn.disabled=false;if(error){fail(error);return}$('actualAmount').value='1';$('actualNote').value='';await loadAll();message(amount+' actual '+kinds[kind].label.toLowerCase()+(amount===1?'':'s')+' recorded. Matching promises were automatically offset.')};
+
+$('saveMeeting').onclick=async()=>{
+ const btn=$('saveMeeting');btn.disabled=true;
+ try{
+  const {data:couple,error}=await db.from('couples').select('couple_photo_path').eq('id',currentCouple).single();
+  if(error)throw error;
+  await saveCoupleHome($('meetingDate').value,couple.couple_photo_path);
+  message('Your shared meeting date is saved!');
+ }catch(e){fail(e)}finally{btn.disabled=false}
+};
+$('uploadCouplePhoto').onclick=async()=>{
+ const file=$('couplePhotoFile').files[0];
+ if(!file){message('Choose a photo from your phone first.');return}
+ if(!file.type.startsWith('image/')){message('Please choose an image file.');return}
+ if(file.size>8*1024*1024){message('Please choose a photo smaller than 8 MB.');return}
+ const btn=$('uploadCouplePhoto');btn.disabled=true;
+ try{
+  const {data:couple,error}=await db.from('couples').select('next_meeting_date').eq('id',currentCouple).single();
+  if(error)throw error;
+  const ext=(file.name.split('.').pop()||'jpg').toLowerCase().replace(/[^a-z0-9]/g,'')||'jpg';
+  const path=currentCouple+'/'+Date.now()+'.'+ext;
+  const {error:uploadError}=await db.storage.from('couple-photos').upload(path,file,{upsert:false,contentType:file.type});
+  if(uploadError)throw uploadError;
+  await saveCoupleHome(couple.next_meeting_date,path);
+  $('couplePhotoFile').value='';
+  message('Your shared photo is uploaded!');
+ }catch(e){fail(e)}finally{btn.disabled=false}
+};
 $('resetLedger').onclick=async()=>{if(!confirm('Reset the entire HugSplit ledger? This deletes all promises and actual exchanges for both members.'))return;if(!confirm('Final confirmation: permanently delete the complete ledger? Your shared space and accounts will remain.'))return;const btn=$('resetLedger');btn.disabled=true;const {error}=await db.rpc('reset_couple_ledger',{target_couple:currentCouple});btn.disabled=false;if(error){fail(error);return}await loadAll();message('The ledger has been reset. Your shared space and accounts remain.')};
 $('refresh').onclick=loadAll;$('signOut').onclick=async()=>{await db.auth.signOut();currentCouple=null;show('auth');message('You have signed out.')};
 db.auth.onAuthStateChange((_event,session)=>{if(session)setTimeout(loadSpace,0);else{currentCouple=null;show('auth')}});loadSpace();
